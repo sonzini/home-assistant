@@ -1,0 +1,228 @@
+blueprint:
+  name: "🚨 Motion/Presence Alarm Notifier (Away Only)"
+  author: "Jorge Mariel Sonzini"
+  homeassistant:
+    min_version: "2024.10.0"
+  description: >
+    Sends a notification when motion/presence is detected, BUT only if nobody selected is at home.
+
+    ✅ Key behavior
+    - Triggers when ANY selected motion/presence sensor turns ON.
+    - Runs only if ALL selected presence trackers are NOT home.
+    - Notification message includes WHICH sensor/device triggered the automation.
+    - Can optionally send a "Critical" push notification (iOS) that can sound even when the phone is on silent.
+
+    **Version:** 1.0.1
+  source_url: "https://github.com/your-github-username/home-assistant-blueprints/blob/main/motion_presence_alarm_away_notify.yaml"
+  domain: automation
+
+  input:
+    conditions_section:
+      name: Conditions
+      icon: mdi:shield-home-outline
+      input:
+        presence_entities:
+          name: Presence trackers (must all be away)
+          description: >
+            Select one or more Person(s) and/or Device Tracker(s).
+            The alarm will only notify when NONE of these are "home".
+            Tip: prefer selecting `person.*` entities if you use the Person integration.
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: person
+                - domain: device_tracker
+
+        use_preconditions:
+          name: Enable extra preconditions
+          description: >
+            If enabled, the automation will only run when ALL selected conditions below are met.
+            This is checked after the trigger and the "away-only" rule.
+          default: false
+          selector:
+            boolean:
+
+        preconditions:
+          name: Extra preconditions (optional)
+          description: >
+            Optional extra conditions (ex: only at night, only if an input_boolean is ON, etc.).
+            Used only when "Enable extra preconditions" is ON.
+          default: []
+          selector:
+            condition:
+
+    sensors_section:
+      name: Motion / Presence Sensors
+      icon: mdi:motion-sensor
+      input:
+        motion_sensors:
+          name: Motion / Presence sensors (binary_sensor)
+          description: >
+            One or more motion/presence binary_sensors.
+            When ANY turns ON, the alarm can notify (if nobody is home).
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: binary_sensor
+
+    notifications_section:
+      name: Notifications
+      icon: mdi:bell-outline
+      input:
+        notify_devices:
+          name: Notify these mobile devices
+          description: >
+            Select one or more phones/tablets that use the Home Assistant Companion App.
+            The blueprint will send a push notification to each selected device.
+          selector:
+            device:
+              multiple: true
+              filter:
+                - integration: mobile_app
+
+        notification_title:
+          name: Notification title (template)
+          description: >
+            Full title template. You can use templates/variables like:
+            - triggered_area
+            - triggered_device_name
+            - triggered_name
+            - triggered_entity
+          default: "🚨 Alarma: movimiento detectado en {{ triggered_area }}"
+          selector:
+            text:
+
+        notification_message:
+          name: Notification message (template)
+          description: >
+            Full message template. Default is the device name that triggered.
+            Available:
+            - triggered_area
+            - triggered_device_name
+            - triggered_name
+            - triggered_entity
+          default: "{{ triggered_device_name }}"
+          selector:
+            text:
+
+        use_critical_alarm:
+          name: Enable Critical Alarm (iOS)
+          description: >
+            If enabled, the notification is sent as a "critical" alert on iOS.
+            This can play sound even if the phone is on silent/Focus, BUT:
+            - You must allow Critical Alerts for the Home Assistant app in iOS Settings.
+            - If not allowed, it will behave like a normal notification.
+          default: false
+          selector:
+            boolean:
+
+        critical_volume:
+          name: Critical volume (iOS)
+          description: >
+            Volume for the critical alert (0.0 to 1.0). Used only if Critical Alarm is enabled.
+          default: 1.0
+          selector:
+            number:
+              min: 0
+              max: 1
+              step: 0.05
+              mode: slider
+
+mode: restart
+max_exceeded: silent
+
+variables:
+  sensors: !input motion_sensors
+  presence: !input presence_entities
+  notify_devices: !input notify_devices
+
+  title_template: !input notification_title
+  message_template: !input notification_message
+
+  critical_enabled: !input use_critical_alarm
+  critical_vol: !input critical_volume
+
+  preconditions_enabled: !input use_preconditions
+
+  triggered_entity: "{{ trigger.entity_id }}"
+
+  triggered_name: >
+    {% set eid = trigger.entity_id %}
+    {{ state_attr(eid, 'friendly_name') or eid }}
+
+  triggered_device_name: >
+    {% set eid = trigger.entity_id %}
+    {% set did = device_id(eid) %}
+    {{ (device_attr(did, 'name') if did else none) or (state_attr(eid, 'friendly_name') or eid) }}
+
+  triggered_area: >
+    {% set eid = trigger.entity_id %}
+    {{ area_name(eid) or area_name(device_id(eid)) or 'Casa' }}
+
+  nobody_home: >
+    {{ expand(presence) | selectattr('state','eq','home') | list | count == 0 }}
+
+  notify_services: >
+    {% set ns = namespace(s=[]) %}
+    {% for d in notify_devices %}
+      {% set name = device_attr(d, 'name') %}
+      {% if name %}
+        {% set ns.s = ns.s + ['notify.mobile_app_' ~ (name | slugify)] %}
+      {% endif %}
+    {% endfor %}
+    {{ ns.s | unique | list }}
+
+condition:
+  - condition: template
+    value_template: "{{ nobody_home }}"
+
+  - condition: or
+    conditions:
+      - condition: template
+        value_template: "{{ not preconditions_enabled }}"
+      - condition: and
+        conditions: !input preconditions
+
+trigger:
+  - platform: state
+    entity_id: !input motion_sensors
+    to: "on"
+
+action:
+  - condition: template
+    value_template: "{{ notify_services | count > 0 }}"
+
+  - repeat:
+      for_each: "{{ notify_services }}"
+      sequence:
+        - choose:
+            - conditions:
+                - condition: template
+                  value_template: "{{ critical_enabled }}"
+              sequence:
+                - service: "{{ repeat.item }}"
+                  data:
+                    title: "{{ title_template }}"
+                    message: "{{ message_template }}"
+                    data:
+                      channel: alarm
+                      importance: high
+                      priority: high
+                      ttl: 0
+                      push:
+                        sound:
+                          name: default
+                          critical: 1
+                          volume: "{{ critical_vol | float }}"
+          default:
+            - service: "{{ repeat.item }}"
+              data:
+                title: "{{ title_template }}"
+                message: "{{ message_template }}"
+                data:
+                  channel: alarm
+                  importance: high
+                  priority: high
+                  ttl: 0

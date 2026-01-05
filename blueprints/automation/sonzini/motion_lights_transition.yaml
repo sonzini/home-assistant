@@ -1,0 +1,249 @@
+blueprint:
+  name: "💡 Motion/Presence Lights Enhanced"
+  author: "Jorge Mariel Sonzini"
+  homeassistant:
+    min_version: "2024.10.0"
+  description: >
+    Turn lights on when motion or presence is detected, and turn them off after a configurable delay
+    once all sensors are clear.
+
+    Robust, restart-safe, works with PIR and mmWave presence (binary_sensors).
+
+    Features:
+      - Multiple sensors
+      - Multiple lights
+      - Separate ON/OFF transitions
+      - OFF timer resets automatically if motion comes back
+      - Optional cooldown to prevent flicker
+
+    **Version:** 1.0.0
+  source_url: "https://github.com/your-github-username/home-assistant-blueprints/blob/main/motion_presence_lights_transitions.yaml"
+  domain: automation
+
+  input:
+    preconditions_section:
+      name: Preconditions
+      icon: mdi:shield-check-outline
+      input:
+        use_preconditions:
+          name: Enable preconditions
+          description: >
+            If enabled, the automation will only run when ALL selected conditions are met.
+            This is evaluated after the trigger, before any action runs.
+          default: false
+          selector:
+            boolean:
+
+        preconditions:
+          name: Preconditions (Conditions)
+          description: >
+            Optional conditions that must be true for this automation to run.
+            Examples: only at night, only if someone is home, only when a helper boolean is ON, etc.
+          default: []
+          selector:
+            condition:
+
+    targets_section:
+      name: Targets
+      icon: mdi:target
+      input:
+        motion_sensors:
+          name: Motion / Presence Sensors
+          description: >
+            One or more binary_sensors.
+            If ANY sensor is ON, lights will turn on.
+            Lights will turn off only after ALL sensors are OFF for the configured time.
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: binary_sensor
+
+        target_lights:
+          name: Lights
+          description: >
+            Lights to control (you can pick entities, devices, or an area).
+          selector:
+            target:
+              entity:
+                domain: light
+
+    timing_section:
+      name: Timing
+      icon: mdi:timer-outline
+      input:
+        keep_on_for:
+          name: Keep lights on after sensors are clear
+          description: >
+            Time to wait after all sensors are OFF before turning the lights off.
+            If motion/presence is detected again, the timer resets automatically.
+          default:
+            minutes: 2
+          selector:
+            duration:
+
+        transition_on:
+          name: Transition (ON)
+          description: Fade-in duration when turning lights on.
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 60
+              step: 1
+              mode: slider
+              unit_of_measurement: s
+
+        transition_off:
+          name: Transition (OFF)
+          description: Fade-out duration when turning lights off.
+          default: 2
+          selector:
+            number:
+              min: 0
+              max: 60
+              step: 1
+              mode: slider
+              unit_of_measurement: s
+
+    cooldown_section:
+      name: Optional Cooldown
+      icon: mdi:snowflake
+      collapsed: true
+      input:
+        use_cooldown:
+          name: Enable cooldown
+          description: >
+            Prevents the lights from turning back on immediately after they were turned off.
+            Useful to avoid flickering or rapid re-triggering.
+          default: false
+          selector:
+            boolean:
+
+        cooldown_seconds:
+          name: Cooldown duration
+          description: >
+            Seconds to ignore ON triggers after the lights turn off.
+            Only used if cooldown is enabled.
+          default: 10
+          selector:
+            number:
+              min: 0
+              max: 120
+              step: 1
+              mode: slider
+              unit_of_measurement: s
+
+mode: restart
+max_exceeded: silent
+
+variables:
+  sensors: !input motion_sensors
+  lights_target: !input target_lights
+
+  keep_on: !input keep_on_for
+  t_on: !input transition_on
+  t_off: !input transition_off
+
+  cooldown_enabled: !input use_cooldown
+  cooldown_s: !input cooldown_seconds
+
+  preconditions_enabled: !input use_preconditions
+  preconditions: !input preconditions
+
+  # --- Normalize target fields to lists (entity_id/area_id/device_id may be string or list) ---
+  target_entity_ids: >-
+    {% set v = lights_target.entity_id | default([]) %}
+    {% if v is string %}{{ [v] }}{% elif v is sequence %}{{ v | list }}{% else %}{{ [] }}{% endif %}
+
+  target_area_ids: >-
+    {% set v = lights_target.area_id | default([]) %}
+    {% if v is string %}{{ [v] }}{% elif v is sequence %}{{ v | list }}{% else %}{{ [] }}{% endif %}
+
+  target_device_ids: >-
+    {% set v = lights_target.device_id | default([]) %}
+    {% if v is string %}{{ [v] }}{% elif v is sequence %}{{ v | list }}{% else %}{{ [] }}{% endif %}
+
+  # Resolve target -> actual light entity_ids (supports entity/device/area targets)
+  light_entity_ids: >
+    {% set ns = namespace(ids=[]) %}
+    {% set ns.ids = ns.ids + (target_entity_ids | default([])) %}
+    {% for a in (target_area_ids | default([])) %}
+      {% set ns.ids = ns.ids + area_entities(a) %}
+    {% endfor %}
+    {% for d in (target_device_ids | default([])) %}
+      {% set ns.ids = ns.ids + device_entities(d) %}
+    {% endfor %}
+    {{ ns.ids | select('match', '^light\.') | unique | list }}
+
+  any_sensor_on: >
+    {{ expand(sensors) | selectattr('state','eq','on') | list | count > 0 }}
+
+  all_sensors_off: >
+    {{ expand(sensors) | selectattr('state','eq','on') | list | count == 0 }}
+
+  lights_are_on: >
+    {% set items = expand(light_entity_ids) | list %}
+    {{ items | selectattr('state','eq','on') | list | count > 0 }}
+
+  latest_light_change_ts: >-
+    {% set items = expand(light_entity_ids) | rejectattr('state', 'in', ['unavailable', 'unknown']) | list %}
+    {% if items | count == 0 %}{{ 0 }}{% else %}{{ (items | map(attribute='last_changed') | list | max) | as_timestamp(0) }}{% endif %}
+
+# ✅ Preconditions applied here (shown at the top of the blueprint form)
+condition:
+  - condition: or
+    conditions:
+      # If preconditions are disabled, always allow
+      - condition: template
+        value_template: "{{ not preconditions_enabled }}"
+      # If enabled but empty, block execution (user must configure conditions)
+      - condition: and
+        conditions:
+          - condition: template
+            value_template: "{{ preconditions_enabled and (preconditions | default([]) | length > 0) }}"
+          - condition: and
+            conditions: !input preconditions
+
+trigger:
+  - platform: state
+    entity_id: !input motion_sensors
+    to: ~  # Ignora cambios solo de atributos, captura cualquier cambio de estado real
+
+action:
+  - choose:
+      # --- ON PATH ---
+      - conditions:
+          - condition: template
+            value_template: "{{ any_sensor_on }}"
+        sequence:
+          - choose:
+              - conditions:
+                  - condition: template
+                    value_template: >
+                      {% if not cooldown_enabled %}
+                        true
+                      {% else %}
+                        {% set since = as_timestamp(now()) - (latest_light_change_ts | float(0)) %}
+                        {# Allow if lights are already ON, otherwise require cooldown to have passed #}
+                        {{ lights_are_on or (since > (cooldown_s | float(0))) }}
+                      {% endif %}
+                sequence:
+                  - service: light.turn_on
+                    target: !input target_lights
+                    data:
+                      transition: "{{ t_on | int }}"
+    default:
+      # --- OFF PATH ---
+      - condition: template
+        value_template: >
+          {{ expand(sensors) | selectattr('state','eq','on') | list | count == 0
+             and expand(light_entity_ids) | selectattr('state','eq','on') | list | count > 0 }}
+      - delay: "{{ keep_on }}"
+      - condition: template
+        value_template: >
+          {{ expand(sensors) | selectattr('state','eq','on') | list | count == 0 }}
+      - service: light.turn_off
+        target: !input target_lights
+        data:
+          transition: "{{ t_off | int }}"
