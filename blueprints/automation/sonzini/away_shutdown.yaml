@@ -1,59 +1,94 @@
 blueprint:
-  name: "🏠 Away Shutdown — Lights + A/C + TVs + Curtains (Enhanced)"
+  name: "🏠 Away Shutdown"
   author: "Jorge Mariel Sonzini"
   homeassistant:
     min_version: "2024.10.0"
   description: >
-    Turn OFF selected lights, air conditioners (climate), TVs/media players, and other entities,
-    and CLOSE selected covers (curtains/blinds) when everyone is away, after a configurable cooldown.
+    Automatically turns off devices when everyone leaves home. Waits for a
+    configurable time before shutting down to avoid false positives from
+    unreliable presence sensors.
 
-    Robust, restart-safe, supports entity/device/area targets via resolver.
 
-    Features:
-      - Multiple presence trackers (person/device_tracker)
-      - Optional preconditions section (top of form)
-      - Cooldown + re-check (restart-safe)
-      - Targets resolver (entity/device/area) -> entity_ids
-      - Turns off lights/climate/media_player/switch/fan/others
-      - Closes covers (curtains/blinds)
-      - Optional: only act if any target needs action
-      - Optional: notification summary
+    ✅ Main features:
+
+    - Multiple person/device_tracker entities (ALL must be away to trigger)
+
+    - Multiple target devices: lights, TVs, ACs, covers, switches, fans, media players
+
+    - Configurable delay before shutdown
+
+    - Cooldown to prevent false positives from flaky sensors
+
+    - Forces turn off even if device appears off (useful for IR-controlled devices)
+
+    - Optional notifications when away is detected and when shutdown executes
+
+    - Optional preconditions (time, sun state, etc.)
+
+
+    📌 Operation mode: `restart` — if someone returns during the delay,
+    the automation is cancelled and devices remain as they were.
+
 
     **Version:** 1.0.0
-  source_url: "https://github.com/your-github-username/home-assistant-blueprints/blob/main/away_shutdown_lights_ac_tv_curtains.yaml"
+  source_url: "https://github.com/jmsonzini/home-assistant-blueprints/blob/main/away_shutdown.yaml"
   domain: automation
 
   input:
+    # ══════════════════════════════════════════════════════════════════════════
+    # PRECONDITIONS SECTION
+    # ══════════════════════════════════════════════════════════════════════════
     preconditions_section:
       name: Preconditions
+      description: >
+        Optional conditions that must be met for the automation to run.
+        
+        💡 **Tip:** Here you can configure conditions such as:
+        - Only activate at certain times (using time conditions)
+        - Only activate if an input_boolean is on
+        - Only activate on specific days
+        - Any other condition you need
       icon: mdi:shield-check-outline
+      collapsed: true
       input:
         use_preconditions:
           name: Enable preconditions
           description: >
-            If enabled, the automation will only run when ALL selected conditions are met.
-            This is evaluated after the trigger, before any action runs.
+            If enabled, the automation will only run when ALL configured conditions
+            are met. If disabled, conditions will be ignored.
           default: false
           selector:
             boolean:
 
         preconditions:
-          name: Preconditions (Conditions)
+          name: Conditions
           description: >
-            Optional conditions that must be true for this automation to run.
-            Examples: only at night, only on weekdays, only if an input_boolean is ON, etc.
+            Define the conditions that must be met. You can add multiple conditions
+            and all must be true for the automation to run.
           default: []
           selector:
             condition:
 
+    # ══════════════════════════════════════════════════════════════════════════
+    # PRESENCE SECTION
+    # ══════════════════════════════════════════════════════════════════════════
     presence_section:
       name: Presence
-      icon: mdi:account-multiple-check-outline
+      description: >
+        Configure which people or device trackers should be monitored.
+        The automation will only trigger when ALL selected entities are "not_home".
+      icon: mdi:account-multiple
       input:
         presence_entities:
-          name: Presence Trackers (person/device_tracker)
+          name: People / Device Trackers
           description: >
-            The automation runs when ALL selected trackers are away (not_home).
+            Select one or more person or device_tracker entities to monitor.
+            
+            - The automation triggers only when **ALL** selected entities are away (not_home)
+            - If ANY entity returns home before the delay completes, the shutdown is cancelled
+            
+            💡 **Tip:** Use person entities for the most reliable presence detection,
+            as they can combine multiple device trackers.
           selector:
             entity:
               multiple: true
@@ -61,340 +96,644 @@ blueprint:
                 - domain: person
                 - domain: device_tracker
 
-        strict_mode:
-          name: Strict mode (unknown/unavailable count as away)
-          description: >
-            If enabled: unknown/unavailable are treated as "away" (not_home).
-            If disabled: unknown/unavailable will block the automation (safer).
-          default: false
-          selector:
-            boolean:
-
+    # ══════════════════════════════════════════════════════════════════════════
+    # TARGETS SECTION
+    # ══════════════════════════════════════════════════════════════════════════
     targets_section:
       name: Targets
-      icon: mdi:target
+      description: >
+        Devices and entities to turn off/close when everyone leaves.
+        You can select individual entities, devices, or entire areas.
+      icon: mdi:power-plug-off
       input:
-        targets_to_turn_off:
-          name: Targets to turn OFF (lights / A/C / TVs / etc.)
+        # --- Lights ---
+        shutdown_lights:
+          name: "💡 Lights"
           description: >
-            Select entities, devices, or areas to turn off. Resolver will expand area/device selections
-            into entity_ids. Covers are ignored here (handled in the Covers section).
+            Lights to turn off. Select entities, devices, or areas.
           default: {}
           selector:
-            target: {}
+            target:
+              entity:
+                domain: light
 
-        covers_to_close:
-          name: Covers to CLOSE (curtains / blinds)
+        # --- Switches ---
+        shutdown_switches:
+          name: "🔌 Switches"
           description: >
-            Select cover entities, devices, or areas to close. Resolver will expand selections into cover entity_ids.
+            Switches to turn off (smart plugs, power strips, etc.).
+            Select entities, devices, or areas.
+          default: {}
+          selector:
+            target:
+              entity:
+                domain: switch
+
+        # --- Media Players (TVs, speakers, etc.) ---
+        shutdown_media_players:
+          name: "📺 Media Players"
+          description: >
+            Media players to turn off (TVs, speakers, streaming devices, etc.).
+            Select entities, devices, or areas.
+          default: {}
+          selector:
+            target:
+              entity:
+                domain: media_player
+
+        # --- Climate (ACs, thermostats) ---
+        shutdown_climate:
+          name: "❄️ Climate"
+          description: >
+            Climate devices to turn off (air conditioners, thermostats, heaters).
+            Select entities, devices, or areas.
+          default: {}
+          selector:
+            target:
+              entity:
+                domain: climate
+
+        # --- Covers (blinds, curtains, garage doors) ---
+        shutdown_covers:
+          name: "🪟 Covers"
+          description: >
+            Covers to close (blinds, curtains, shutters).
+            Select entities, devices, or areas.
           default: {}
           selector:
             target:
               entity:
                 domain: cover
 
+        # --- Fans ---
+        shutdown_fans:
+          name: "🌀 Fans"
+          description: >
+            Fans to turn off.
+            Select entities, devices, or areas.
+          default: {}
+          selector:
+            target:
+              entity:
+                domain: fan
+
+        # --- Humidifiers/Dehumidifiers ---
+        shutdown_humidifiers:
+          name: "💧 Humidifiers"
+          description: >
+            Humidifiers or dehumidifiers to turn off.
+            Select entities, devices, or areas.
+          default: {}
+          selector:
+            target:
+              entity:
+                domain: humidifier
+
+        # --- Water Heaters ---
+        shutdown_water_heaters:
+          name: "🚿 Water Heaters"
+          description: >
+            Water heaters to turn off.
+            Select entities, devices, or areas.
+          default: {}
+          selector:
+            target:
+              entity:
+                domain: water_heater
+
+    # ══════════════════════════════════════════════════════════════════════════
+    # TIMING SECTION
+    # ══════════════════════════════════════════════════════════════════════════
     timing_section:
       name: Timing
+      description: >
+        Configure delays and cooldown to prevent false positives.
       icon: mdi:timer-outline
       input:
-        cooldown:
-          name: Cooldown before shutdown
+        shutdown_delay:
+          name: Shutdown delay
           description: >
-            Time to wait after everyone is away, then re-check presence before acting.
-            Helps prevent false shutoffs (e.g., quick errands).
+            Time to wait after everyone leaves before shutting down devices.
+            If anyone returns during this time, the shutdown is cancelled.
+            
+            💡 **Tip:** Use a longer delay (5-15 minutes) to avoid false shutdowns
+            when someone briefly steps outside.
           default:
             minutes: 5
           selector:
             duration:
 
-    behavior_section:
-      name: Behavior
-      icon: mdi:cog-outline
-      input:
-        only_if_needed:
-          name: Only act if any target needs action
+        use_cooldown:
+          name: Enable cooldown
           description: >
-            If enabled, it will only run if at least one entity is ON (targets_to_turn_off)
-            or at least one cover is OPEN (covers_to_close).
+            Prevents the automation from triggering again too quickly after
+            someone arrives home. Useful to avoid false triggers from unreliable
+            presence sensors that might briefly show "away" status.
           default: true
           selector:
             boolean:
 
+        cooldown_duration:
+          name: Cooldown duration
+          description: >
+            Minimum time that must pass after someone arrives home before
+            the automation can trigger again. Only used if cooldown is enabled.
+            
+            ⚠️ This helps prevent false positives when presence sensors
+            momentarily report incorrect "away" status.
+          default:
+            minutes: 2
+          selector:
+            duration:
+
+    # ══════════════════════════════════════════════════════════════════════════
+    # NOTIFICATIONS SECTION
+    # ══════════════════════════════════════════════════════════════════════════
     notifications_section:
       name: Notifications
+      description: >
+        Configure optional notifications for away detection and shutdown events.
       icon: mdi:bell-outline
       collapsed: true
       input:
-        notify_enabled:
-          name: Send notification
+        # --- Away Detection Notification ---
+        notify_away_detected:
+          name: Notify when away is detected
+          description: >
+            Send a notification when everyone leaves and the countdown begins.
+            Useful to know that the automation has started.
           default: false
           selector:
             boolean:
 
-        notify_service:
-          name: Notification service
-          description: "Example: notify.notify / notify.mobile_app_your_phone"
-          default: notify.notify
+        # --- Shutdown Executed Notification ---
+        notify_shutdown_executed:
+          name: Notify when shutdown executes
+          description: >
+            Send a notification when the devices are actually turned off.
+          default: false
           selector:
-            text:
+            boolean:
+
+        # --- Notification Type ---
+        notification_type:
+          name: Notification type
+          description: >
+            - **Mobile devices**: Sends push notifications to selected devices (requires Home Assistant Companion App)
+            - **Persistent notifications**: Shows notifications in the Home Assistant panel (no additional configuration required)
+          default: "persistent"
+          selector:
+            select:
+              options:
+                - label: "📱 Mobile devices"
+                  value: "mobile"
+                - label: "🏠 Persistent notifications (system)"
+                  value: "persistent"
+              mode: dropdown
+
+        # --- Mobile Devices Selection ---
+        notify_devices:
+          name: Mobile devices
+          description: >
+            Select the mobile devices that will receive the notifications.
+            Only used if notification type is "Mobile devices".
+            
+            ⚠️ Requires having the Home Assistant Companion app installed on the device.
+          default: []
+          selector:
+            device:
+              multiple: true
+              filter:
+                - integration: mobile_app
+
+# ════════════════════════════════════════════════════════════════════════════════
+# AUTOMATION CONFIGURATION
+# ════════════════════════════════════════════════════════════════════════════════
 
 mode: restart
 max_exceeded: silent
 
+# ════════════════════════════════════════════════════════════════════════════════
+# VARIABLES
+# ════════════════════════════════════════════════════════════════════════════════
+
 variables:
-  # Inputs
-  presence: !input presence_entities
-  strict: !input strict_mode
+  # --- Inputs ---
+  presence_list: !input presence_entities
 
-  off_target: !input targets_to_turn_off
-  cover_target: !input covers_to_close
+  # Targets
+  lights_target: !input shutdown_lights
+  switches_target: !input shutdown_switches
+  media_target: !input shutdown_media_players
+  climate_target: !input shutdown_climate
+  covers_target: !input shutdown_covers
+  fans_target: !input shutdown_fans
+  humidifiers_target: !input shutdown_humidifiers
+  water_heaters_target: !input shutdown_water_heaters
 
-  cooldown: !input cooldown
-  only_if_needed: !input only_if_needed
+  # Timing
+  delay_time: !input shutdown_delay
+  cooldown_enabled: !input use_cooldown
+  cooldown_time: !input cooldown_duration
 
-  notify_enabled: !input notify_enabled
-  notify_service: !input notify_service
+  # Notifications
+  notify_away: !input notify_away_detected
+  notify_shutdown: !input notify_shutdown_executed
+  notif_type: !input notification_type
+  notif_devices: !input notify_devices
 
+  # Preconditions
   preconditions_enabled: !input use_preconditions
 
-  # --- Normalize target fields to lists (entity_id/area_id/device_id may be string or list) ---
-  off_target_entity_ids: >
-    {% set v = off_target.entity_id | default([]) %}
-    {% if v is string %} {{ [v] }}
-    {% elif v is sequence %} {{ v }}
-    {% else %} {{ [] }}
-    {% endif %}
-
-  off_target_area_ids: >
-    {% set v = off_target.area_id | default([]) %}
-    {% if v is string %} {{ [v] }}
-    {% elif v is sequence %} {{ v }}
-    {% else %} {{ [] }}
-    {% endif %}
-
-  off_target_device_ids: >
-    {% set v = off_target.device_id | default([]) %}
-    {% if v is string %} {{ [v] }}
-    {% elif v is sequence %} {{ v }}
-    {% else %} {{ [] }}
-    {% endif %}
-
-  cover_target_entity_ids: >
-    {% set v = cover_target.entity_id | default([]) %}
-    {% if v is string %} {{ [v] }}
-    {% elif v is sequence %} {{ v }}
-    {% else %} {{ [] }}
-    {% endif %}
-
-  cover_target_area_ids: >
-    {% set v = cover_target.area_id | default([]) %}
-    {% if v is string %} {{ [v] }}
-    {% elif v is sequence %} {{ v }}
-    {% else %} {{ [] }}
-    {% endif %}
-
-  cover_target_device_ids: >
-    {% set v = cover_target.device_id | default([]) %}
-    {% if v is string %} {{ [v] }}
-    {% elif v is sequence %} {{ v }}
-    {% else %} {{ [] }}
-    {% endif %}
-
-  # --- Resolve targets -> entity_ids (supports entity/device/area targets) ---
-  off_entity_ids_all: >
-    {% set ns = namespace(ids=[]) %}
-    {% set ns.ids = ns.ids + (off_target_entity_ids | default([])) %}
-    {% for a in (off_target_area_ids | default([])) %}
-      {% set ns.ids = ns.ids + area_entities(a) %}
+  # --- Build notification services list for mobile devices ---
+  mobile_notify_services: >-
+    {% set ns = namespace(services=[]) %}
+    {% for device in notif_devices %}
+      {% set name = device_attr(device, 'name') %}
+      {% if name %}
+        {% set ns.services = ns.services + ['notify.mobile_app_' ~ (name | slugify | replace('-', '_'))] %}
+      {% endif %}
     {% endfor %}
-    {% for d in (off_target_device_ids | default([])) %}
-      {% set ns.ids = ns.ids + device_entities(d) %}
+    {{ ns.services | unique | list }}
+
+  # --- Helper function to resolve target to entity IDs ---
+  # Lights
+  lights_entity_ids: >-
+    {% set ns = namespace(ids=[]) %}
+    {% set v = lights_target.entity_id | default([]) %}
+    {% if v is string %}{% set ns.ids = ns.ids + [v] %}{% elif v is iterable %}{% set ns.ids = ns.ids + (v | list) %}{% endif %}
+    {% for area in (lights_target.area_id | default([])) if area %}
+      {% set ns.ids = ns.ids + (area_entities(area) | select('match', '^light\.') | list) %}
+    {% endfor %}
+    {% for device in (lights_target.device_id | default([])) if device %}
+      {% set ns.ids = ns.ids + (device_entities(device) | select('match', '^light\.') | list) %}
     {% endfor %}
     {{ ns.ids | unique | list }}
 
-  cover_entity_ids_all: >
+  # Switches
+  switches_entity_ids: >-
     {% set ns = namespace(ids=[]) %}
-    {% set ns.ids = ns.ids + (cover_target_entity_ids | default([])) %}
-    {% for a in (cover_target_area_ids | default([])) %}
-      {% set ns.ids = ns.ids + area_entities(a) %}
+    {% set v = switches_target.entity_id | default([]) %}
+    {% if v is string %}{% set ns.ids = ns.ids + [v] %}{% elif v is iterable %}{% set ns.ids = ns.ids + (v | list) %}{% endif %}
+    {% for area in (switches_target.area_id | default([])) if area %}
+      {% set ns.ids = ns.ids + (area_entities(area) | select('match', '^switch\.') | list) %}
     {% endfor %}
-    {% for d in (cover_target_device_ids | default([])) %}
-      {% set ns.ids = ns.ids + device_entities(d) %}
+    {% for device in (switches_target.device_id | default([])) if device %}
+      {% set ns.ids = ns.ids + (device_entities(device) | select('match', '^switch\.') | list) %}
     {% endfor %}
-    {{ ns.ids | select('match','^cover\.') | unique | list }}
+    {{ ns.ids | unique | list }}
 
-  # Split OFF targets by domain (exclude covers here)
-  light_ids: >
-    {{ off_entity_ids_all | select('match','^light\.') | unique | list }}
-  climate_ids: >
-    {{ off_entity_ids_all | select('match','^climate\.') | unique | list }}
-  media_ids: >
-    {{ off_entity_ids_all | select('match','^media_player\.') | unique | list }}
-  switch_ids: >
-    {{ off_entity_ids_all | select('match','^switch\.') | unique | list }}
-  fan_ids: >
-    {{ off_entity_ids_all | select('match','^fan\.') | unique | list }}
+  # Media Players
+  media_entity_ids: >-
+    {% set ns = namespace(ids=[]) %}
+    {% set v = media_target.entity_id | default([]) %}
+    {% if v is string %}{% set ns.ids = ns.ids + [v] %}{% elif v is iterable %}{% set ns.ids = ns.ids + (v | list) %}{% endif %}
+    {% for area in (media_target.area_id | default([])) if area %}
+      {% set ns.ids = ns.ids + (area_entities(area) | select('match', '^media_player\.') | list) %}
+    {% endfor %}
+    {% for device in (media_target.device_id | default([])) if device %}
+      {% set ns.ids = ns.ids + (device_entities(device) | select('match', '^media_player\.') | list) %}
+    {% endfor %}
+    {{ ns.ids | unique | list }}
 
-  other_turnoff_ids: >
-    {{ off_entity_ids_all
-        | reject('match','^(cover|light|climate|media_player|switch|fan)\.')
-        | unique
-        | list }}
+  # Climate
+  climate_entity_ids: >-
+    {% set ns = namespace(ids=[]) %}
+    {% set v = climate_target.entity_id | default([]) %}
+    {% if v is string %}{% set ns.ids = ns.ids + [v] %}{% elif v is iterable %}{% set ns.ids = ns.ids + (v | list) %}{% endif %}
+    {% for area in (climate_target.area_id | default([])) if area %}
+      {% set ns.ids = ns.ids + (area_entities(area) | select('match', '^climate\.') | list) %}
+    {% endfor %}
+    {% for device in (climate_target.device_id | default([])) if device %}
+      {% set ns.ids = ns.ids + (device_entities(device) | select('match', '^climate\.') | list) %}
+    {% endfor %}
+    {{ ns.ids | unique | list }}
 
-  # --- Presence evaluation ---
-  everyone_away: >
-    {% set ents = expand(presence) | list %}
-    {% if ents | count == 0 %}
-      false
+  # Covers
+  covers_entity_ids: >-
+    {% set ns = namespace(ids=[]) %}
+    {% set v = covers_target.entity_id | default([]) %}
+    {% if v is string %}{% set ns.ids = ns.ids + [v] %}{% elif v is iterable %}{% set ns.ids = ns.ids + (v | list) %}{% endif %}
+    {% for area in (covers_target.area_id | default([])) if area %}
+      {% set ns.ids = ns.ids + (area_entities(area) | select('match', '^cover\.') | list) %}
+    {% endfor %}
+    {% for device in (covers_target.device_id | default([])) if device %}
+      {% set ns.ids = ns.ids + (device_entities(device) | select('match', '^cover\.') | list) %}
+    {% endfor %}
+    {{ ns.ids | unique | list }}
+
+  # Fans
+  fans_entity_ids: >-
+    {% set ns = namespace(ids=[]) %}
+    {% set v = fans_target.entity_id | default([]) %}
+    {% if v is string %}{% set ns.ids = ns.ids + [v] %}{% elif v is iterable %}{% set ns.ids = ns.ids + (v | list) %}{% endif %}
+    {% for area in (fans_target.area_id | default([])) if area %}
+      {% set ns.ids = ns.ids + (area_entities(area) | select('match', '^fan\.') | list) %}
+    {% endfor %}
+    {% for device in (fans_target.device_id | default([])) if device %}
+      {% set ns.ids = ns.ids + (device_entities(device) | select('match', '^fan\.') | list) %}
+    {% endfor %}
+    {{ ns.ids | unique | list }}
+
+  # Humidifiers
+  humidifiers_entity_ids: >-
+    {% set ns = namespace(ids=[]) %}
+    {% set v = humidifiers_target.entity_id | default([]) %}
+    {% if v is string %}{% set ns.ids = ns.ids + [v] %}{% elif v is iterable %}{% set ns.ids = ns.ids + (v | list) %}{% endif %}
+    {% for area in (humidifiers_target.area_id | default([])) if area %}
+      {% set ns.ids = ns.ids + (area_entities(area) | select('match', '^humidifier\.') | list) %}
+    {% endfor %}
+    {% for device in (humidifiers_target.device_id | default([])) if device %}
+      {% set ns.ids = ns.ids + (device_entities(device) | select('match', '^humidifier\.') | list) %}
+    {% endfor %}
+    {{ ns.ids | unique | list }}
+
+  # Water Heaters
+  water_heaters_entity_ids: >-
+    {% set ns = namespace(ids=[]) %}
+    {% set v = water_heaters_target.entity_id | default([]) %}
+    {% if v is string %}{% set ns.ids = ns.ids + [v] %}{% elif v is iterable %}{% set ns.ids = ns.ids + (v | list) %}{% endif %}
+    {% for area in (water_heaters_target.area_id | default([])) if area %}
+      {% set ns.ids = ns.ids + (area_entities(area) | select('match', '^water_heater\.') | list) %}
+    {% endfor %}
+    {% for device in (water_heaters_target.device_id | default([])) if device %}
+      {% set ns.ids = ns.ids + (device_entities(device) | select('match', '^water_heater\.') | list) %}
+    {% endfor %}
+    {{ ns.ids | unique | list }}
+
+  # --- Presence states ---
+  everyone_away: >-
+    {{ expand(presence_list) | selectattr('state', 'eq', 'home') | list | count == 0 }}
+
+  anyone_home: >-
+    {{ expand(presence_list) | selectattr('state', 'eq', 'home') | list | count > 0 }}
+
+  # --- Get last time someone arrived home (for cooldown check) ---
+  latest_home_arrival_ts: >-
+    {% set home_entities = expand(presence_list) | selectattr('state', 'eq', 'home') | list %}
+    {% if home_entities | count == 0 %}
+      {{ 0 }}
     {% else %}
-      {% if strict %}
-        {{ ents | selectattr('state','in',['not_home','unknown','unavailable']) | list | count == (ents | count) }}
-      {% else %}
-        {{ ents | selectattr('state','eq','not_home') | list | count == (ents | count) }}
-      {% endif %}
+      {{ (home_entities | map(attribute='last_changed') | list | max) | as_timestamp(0) }}
     {% endif %}
 
-  # --- Needs action? ---
-  any_off_needed: >
-    {% set ids = off_entity_ids_all | reject('match','^cover\.') | list %}
-    {% set ents = expand(ids) | list %}
-    {% if ents | count == 0 %}
-      false
-    {% else %}
-      {# Count "needs off" if state is on/playing or climate in active hvac_mode #}
-      {% set on_like = ents | selectattr('state','in',['on','playing']) | list | count %}
-      {% set climates = expand(climate_ids) | list %}
-      {% set hvac_on = climates | selectattr('state','in',['cool','heat','heat_cool','fan_only','dry']) | list | count %}
-      {{ (on_like + hvac_on) > 0 }}
-    {% endif %}
-
-  any_cover_open: >
-    {% if cover_entity_ids_all | count == 0 %}
-      false
-    {% else %}
-      {{ expand(cover_entity_ids_all) | selectattr('state','in',['open','opening']) | list | count > 0 }}
-    {% endif %}
-
-  should_act: >
-    {% if not only_if_needed %}
+  # --- Cooldown check ---
+  cooldown_passed: >-
+    {% if not cooldown_enabled %}
       true
     {% else %}
-      {{ any_off_needed or any_cover_open }}
+      {% set cooldown_secs = (cooldown_time.hours | default(0)) * 3600 + (cooldown_time.minutes | default(0)) * 60 + (cooldown_time.seconds | default(0)) %}
+      {% set since = as_timestamp(now()) - (latest_home_arrival_ts | float(0)) %}
+      {{ everyone_away and (since > cooldown_secs) }}
     {% endif %}
 
-# ✅ Preconditions applied here (shown at the top of the blueprint form)
+  # --- Trigger info for notifications ---
+  triggered_entity: "{{ trigger.entity_id | default('unknown') }}"
+  triggered_name: >-
+    {% if trigger.entity_id is defined %}
+      {{ state_attr(trigger.entity_id, 'friendly_name') or trigger.entity_id }}
+    {% else %}
+      Unknown
+    {% endif %}
+
+  # --- Summary of devices to be turned off ---
+  shutdown_summary: >-
+    {% set ns = namespace(summary=[]) %}
+    {% if lights_entity_ids | count > 0 %}
+      {% set ns.summary = ns.summary + ['Lights: ' ~ (lights_entity_ids | count)] %}
+    {% endif %}
+    {% if switches_entity_ids | count > 0 %}
+      {% set ns.summary = ns.summary + ['Switches: ' ~ (switches_entity_ids | count)] %}
+    {% endif %}
+    {% if media_entity_ids | count > 0 %}
+      {% set ns.summary = ns.summary + ['Media Players: ' ~ (media_entity_ids | count)] %}
+    {% endif %}
+    {% if climate_entity_ids | count > 0 %}
+      {% set ns.summary = ns.summary + ['Climate: ' ~ (climate_entity_ids | count)] %}
+    {% endif %}
+    {% if covers_entity_ids | count > 0 %}
+      {% set ns.summary = ns.summary + ['Covers: ' ~ (covers_entity_ids | count)] %}
+    {% endif %}
+    {% if fans_entity_ids | count > 0 %}
+      {% set ns.summary = ns.summary + ['Fans: ' ~ (fans_entity_ids | count)] %}
+    {% endif %}
+    {% if humidifiers_entity_ids | count > 0 %}
+      {% set ns.summary = ns.summary + ['Humidifiers: ' ~ (humidifiers_entity_ids | count)] %}
+    {% endif %}
+    {% if water_heaters_entity_ids | count > 0 %}
+      {% set ns.summary = ns.summary + ['Water Heaters: ' ~ (water_heaters_entity_ids | count)] %}
+    {% endif %}
+    {{ ns.summary | join(', ') or 'No devices configured' }}
+
+  # --- Delay in human-readable format ---
+  delay_readable: >-
+    {% set h = delay_time.hours | default(0) %}
+    {% set m = delay_time.minutes | default(0) %}
+    {% set s = delay_time.seconds | default(0) %}
+    {% set parts = [] %}
+    {% if h > 0 %}{% set parts = parts + [h ~ 'h'] %}{% endif %}
+    {% if m > 0 %}{% set parts = parts + [m ~ 'm'] %}{% endif %}
+    {% if s > 0 %}{% set parts = parts + [s ~ 's'] %}{% endif %}
+    {{ parts | join(' ') or '0s' }}
+
+# ════════════════════════════════════════════════════════════════════════════════
+# CONDITIONS (Preconditions)
+# ════════════════════════════════════════════════════════════════════════════════
+
 condition:
   - condition: or
     conditions:
       # If preconditions are disabled, always allow
       - condition: template
         value_template: "{{ not preconditions_enabled }}"
-      # If enabled, require all selected conditions
+      # If enabled, check if conditions are defined and all pass
       - condition: and
-        conditions: !input preconditions
+        conditions:
+          - condition: template
+            value_template: "{{ preconditions_enabled }}"
+          - condition: and
+            conditions: !input preconditions
+
+# ════════════════════════════════════════════════════════════════════════════════
+# TRIGGERS
+# ════════════════════════════════════════════════════════════════════════════════
 
 trigger:
-  # Reacts to any presence changes, plus restart-safe startup trigger
   - platform: state
     entity_id: !input presence_entities
-  - platform: homeassistant
-    event: start
+    to: "not_home"
+    # Triggers when any presence entity changes to "not_home"
+    # The action logic then checks if ALL are away
+
+# ════════════════════════════════════════════════════════════════════════════════
+# ACTIONS
+# ════════════════════════════════════════════════════════════════════════════════
 
 action:
-  # Only proceed when everyone is away
+  # ═══════════════════════════════════════════════════════════════════════════
+  # STEP 1: Check if everyone is actually away
+  # ═══════════════════════════════════════════════════════════════════════════
   - condition: template
     value_template: "{{ everyone_away }}"
 
-  # Cooldown then re-check (restart-safe)
-  - delay: "{{ cooldown }}"
+  # ═══════════════════════════════════════════════════════════════════════════
+  # STEP 2: Check cooldown (prevent false triggers from flaky sensors)
+  # ═══════════════════════════════════════════════════════════════════════════
   - condition: template
-    value_template: "{{ everyone_away }}"
+    value_template: "{{ cooldown_passed }}"
 
-  # Only act if needed (optional)
-  - condition: template
-    value_template: "{{ should_act }}"
-
-  # --- TURN OFF targets (by domain) ---
-  - choose:
-      - conditions:
-          - condition: template
-            value_template: "{{ light_ids | count > 0 }}"
-        sequence:
-          - service: light.turn_off
-            target:
-              entity_id: "{{ light_ids }}"
-
-  - choose:
-      - conditions:
-          - condition: template
-            value_template: "{{ climate_ids | count > 0 }}"
-        sequence:
-          # climate.turn_off may not be supported by every integration, but it won't break the whole automation
-          - service: climate.turn_off
-            target:
-              entity_id: "{{ climate_ids }}"
-
-  - choose:
-      - conditions:
-          - condition: template
-            value_template: "{{ media_ids | count > 0 }}"
-        sequence:
-          - service: media_player.turn_off
-            target:
-              entity_id: "{{ media_ids }}"
-
-  - choose:
-      - conditions:
-          - condition: template
-            value_template: "{{ switch_ids | count > 0 }}"
-        sequence:
-          - service: switch.turn_off
-            target:
-              entity_id: "{{ switch_ids }}"
-
-  - choose:
-      - conditions:
-          - condition: template
-            value_template: "{{ fan_ids | count > 0 }}"
-        sequence:
-          - service: fan.turn_off
-            target:
-              entity_id: "{{ fan_ids }}"
-
-  - choose:
-      - conditions:
-          - condition: template
-            value_template: "{{ other_turnoff_ids | count > 0 }}"
-        sequence:
-          - service: homeassistant.turn_off
-            target:
-              entity_id: "{{ other_turnoff_ids }}"
-
-  # --- CLOSE COVERS ---
-  - choose:
-      - conditions:
-          - condition: template
-            value_template: "{{ cover_entity_ids_all | count > 0 }}"
-        sequence:
-          - service: cover.close_cover
-            target:
-              entity_id: "{{ cover_entity_ids_all }}"
-
-  # --- OPTIONAL NOTIFICATION ---
-  - choose:
-      - conditions:
-          - condition: template
-            value_template: "{{ notify_enabled }}"
-        sequence:
-          - service: "{{ notify_service }}"
+  # ═══════════════════════════════════════════════════════════════════════════
+  # STEP 3: Send notification that away was detected (optional)
+  # ═══════════════════════════════════════════════════════════════════════════
+  - if:
+      - condition: template
+        value_template: "{{ notify_away }}"
+    then:
+      - variables:
+          notif_title: "🏠 Away Detected"
+          notif_message: >-
+            Everyone has left home.
+            Shutdown will execute in {{ delay_readable }}.
+            Devices: {{ shutdown_summary }}
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ notif_type == 'mobile' and mobile_notify_services | count > 0 }}"
+            sequence:
+              - repeat:
+                  for_each: "{{ mobile_notify_services }}"
+                  sequence:
+                    - service: "{{ repeat.item }}"
+                      data:
+                        title: "{{ notif_title }}"
+                        message: "{{ notif_message }}"
+        default:
+          - service: persistent_notification.create
             data:
-              title: "🏠 Modo fuera: apagado y cierre"
-              message: >-
-                Ejecutado:
-                - Luces OFF: {{ light_ids | count }}
-                - Aires OFF: {{ climate_ids | count }}
-                - TVs/Media OFF: {{ media_ids | count }}
-                - Switches OFF: {{ switch_ids | count }}
-                - Ventiladores OFF: {{ fan_ids | count }}
-                - Otros OFF: {{ other_turnoff_ids | count }}
-                - Covers cerrados: {{ cover_entity_ids_all | count }}
+              title: "{{ notif_title }}"
+              message: "{{ notif_message }}"
+              notification_id: "away_shutdown_pending"
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # STEP 4: Wait for the configured delay
+  # ═══════════════════════════════════════════════════════════════════════════
+  - delay: "{{ delay_time }}"
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # STEP 5: Re-verify everyone is still away (in case someone returned)
+  # ═══════════════════════════════════════════════════════════════════════════
+  - condition: template
+    value_template: "{{ expand(presence_list) | selectattr('state', 'eq', 'home') | list | count == 0 }}"
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # STEP 6: Execute shutdown for all device types
+  # Note: We turn off even if devices appear off (IR-controlled devices)
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  # --- Turn off Lights ---
+  - if:
+      - condition: template
+        value_template: "{{ lights_entity_ids | count > 0 }}"
+    then:
+      - service: light.turn_off
+        target:
+          entity_id: "{{ lights_entity_ids }}"
+
+  # --- Turn off Switches ---
+  - if:
+      - condition: template
+        value_template: "{{ switches_entity_ids | count > 0 }}"
+    then:
+      - service: switch.turn_off
+        target:
+          entity_id: "{{ switches_entity_ids }}"
+
+  # --- Turn off Media Players ---
+  - if:
+      - condition: template
+        value_template: "{{ media_entity_ids | count > 0 }}"
+    then:
+      - service: media_player.turn_off
+        target:
+          entity_id: "{{ media_entity_ids }}"
+
+  # --- Turn off Climate ---
+  - if:
+      - condition: template
+        value_template: "{{ climate_entity_ids | count > 0 }}"
+    then:
+      - service: climate.turn_off
+        target:
+          entity_id: "{{ climate_entity_ids }}"
+
+  # --- Close Covers ---
+  - if:
+      - condition: template
+        value_template: "{{ covers_entity_ids | count > 0 }}"
+    then:
+      - service: cover.close_cover
+        target:
+          entity_id: "{{ covers_entity_ids }}"
+
+  # --- Turn off Fans ---
+  - if:
+      - condition: template
+        value_template: "{{ fans_entity_ids | count > 0 }}"
+    then:
+      - service: fan.turn_off
+        target:
+          entity_id: "{{ fans_entity_ids }}"
+
+  # --- Turn off Humidifiers ---
+  - if:
+      - condition: template
+        value_template: "{{ humidifiers_entity_ids | count > 0 }}"
+    then:
+      - service: humidifier.turn_off
+        target:
+          entity_id: "{{ humidifiers_entity_ids }}"
+
+  # --- Turn off Water Heaters ---
+  - if:
+      - condition: template
+        value_template: "{{ water_heaters_entity_ids | count > 0 }}"
+    then:
+      - service: water_heater.turn_off
+        target:
+          entity_id: "{{ water_heaters_entity_ids }}"
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # STEP 7: Send shutdown executed notification (optional)
+  # ═══════════════════════════════════════════════════════════════════════════
+  - if:
+      - condition: template
+        value_template: "{{ notify_shutdown }}"
+    then:
+      - variables:
+          notif_title: "🔌 Away Shutdown Complete"
+          notif_message: >-
+            All devices have been turned off.
+            {{ shutdown_summary }}
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ notif_type == 'mobile' and mobile_notify_services | count > 0 }}"
+            sequence:
+              - repeat:
+                  for_each: "{{ mobile_notify_services }}"
+                  sequence:
+                    - service: "{{ repeat.item }}"
+                      data:
+                        title: "{{ notif_title }}"
+                        message: "{{ notif_message }}"
+        default:
+          - service: persistent_notification.create
+            data:
+              title: "{{ notif_title }}"
+              message: "{{ notif_message }}"
+              notification_id: "away_shutdown_complete"
+
+  # --- Dismiss pending notification if it exists ---
+  - service: persistent_notification.dismiss
+    data:
+      notification_id: "away_shutdown_pending"

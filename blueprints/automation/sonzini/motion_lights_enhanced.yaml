@@ -1,0 +1,624 @@
+blueprint:
+  name: "💡 Motion/Presence Lights Enhanced"
+  author: "Jorge Mariel Sonzini"
+  homeassistant:
+    min_version: "2024.10.0"
+  description: >
+    Turns on lights with transition when motion or presence is detected, and smoothly
+    turns them off after a configurable time without detection.
+
+
+    ✅ Main features:
+
+    - Multiple motion/presence sensors (binary_sensor)
+
+    - Multiple lights (entities, devices, or areas)
+
+    - Configuration for brightness, color temperature, and/or RGB color
+
+    - Option to activate a scene instead of setting individual values
+
+    - Smooth transitions for turn on and turn off
+
+    - Timer that automatically resets if new motion is detected
+
+    - Optional cooldown to prevent flickering
+
+    - Optional debug notifications
+
+    - Optional preconditions (luminosity, schedules, sun, etc.)
+
+
+    📌 Operation mode: `restart` — each new motion event resets the timer,
+    keeping the lights on while there is activity.
+
+
+    **Version:** 1.0.0
+  source_url: "https://github.com/jmsonzini/home-assistant-blueprints/blob/main/motion_lights_enhanced.yaml"
+  domain: automation
+
+  input:
+    # ══════════════════════════════════════════════════════════════════════════
+    # PRECONDITIONS SECTION
+    # ══════════════════════════════════════════════════════════════════════════
+    preconditions_section:
+      name: Preconditions
+      description: >
+        Optional conditions that must be met for the automation to run.
+        
+        💡 **Tip:** Here you can configure conditions such as:
+        - Only activate at night (using the `sun.sun` entity)
+        - Only activate at certain times (using time conditions)
+        - Only activate if there is low light (using a luminosity/lux sensor)
+        - Only activate if an input_boolean is on
+        - Any other condition you need
+      icon: mdi:shield-check-outline
+      collapsed: true
+      input:
+        use_preconditions:
+          name: Enable preconditions
+          description: >
+            If enabled, the automation will only run when ALL configured conditions
+            are met. If disabled, conditions will be ignored.
+          default: false
+          selector:
+            boolean:
+
+        preconditions:
+          name: Conditions
+          description: >
+            Define the conditions that must be met. You can add multiple conditions
+            and all must be true for the automation to run.
+          default: []
+          selector:
+            condition:
+
+    # ══════════════════════════════════════════════════════════════════════════
+    # SENSORS SECTION
+    # ══════════════════════════════════════════════════════════════════════════
+    sensors_section:
+      name: Sensors
+      description: Sensors that will trigger the lights when motion or presence is detected.
+      icon: mdi:motion-sensor
+      input:
+        motion_sensors:
+          name: Motion / presence sensors
+          description: >
+            Select one or more binary_sensors (PIR, mmWave, radar, etc.).
+            
+            - If ANY sensor is ON → lights turn on
+            - Lights turn off only when ALL sensors have been OFF for the configured time
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: binary_sensor
+
+    # ══════════════════════════════════════════════════════════════════════════
+    # LIGHTS SECTION
+    # ══════════════════════════════════════════════════════════════════════════
+    lights_section:
+      name: Lights
+      description: Lights to control and their turn-on configuration.
+      icon: mdi:lightbulb-group
+      input:
+        target_lights:
+          name: Lights
+          description: >
+            Select the lights to control. You can choose individual entities,
+            complete devices, or entire areas.
+          selector:
+            target:
+              entity:
+                domain: light
+
+        # --- Light Configuration ---
+        use_brightness:
+          name: Set brightness
+          description: >
+            Enable this option to set a specific brightness when turning on the lights.
+          default: false
+          selector:
+            boolean:
+
+        brightness_pct:
+          name: Brightness (%)
+          description: >
+            Brightness percentage (0-100). Only applied if "Set brightness" is enabled.
+          default: 100
+          selector:
+            number:
+              min: 1
+              max: 100
+              step: 1
+              mode: slider
+              unit_of_measurement: "%"
+
+        use_color_temp:
+          name: Set color temperature
+          description: >
+            Enable this option to set a specific color temperature.
+            ⚠️ Not compatible with "Set RGB color" — if both are enabled, RGB will be used.
+          default: false
+          selector:
+            boolean:
+
+        color_temp_kelvin:
+          name: Color temperature (Kelvin)
+          description: >
+            Color temperature in Kelvin. Low values = warm (yellow), high values = cool (blue).
+            Only applied if "Set color temperature" is enabled.
+          default: 3000
+          selector:
+            color_temp:
+              min_mireds: 153
+              max_mireds: 500
+              unit: kelvin
+
+        use_rgb_color:
+          name: Set RGB color
+          description: >
+            Enable this option to set a specific RGB color.
+            ⚠️ Takes priority over color temperature if both are enabled.
+          default: false
+          selector:
+            boolean:
+
+        rgb_color:
+          name: RGB Color
+          description: >
+            Select the desired color. Only applied if "Set RGB color" is enabled.
+          default: [255, 255, 255]
+          selector:
+            color_rgb:
+
+        # --- Scene Option ---
+        use_scene:
+          name: Use scene instead of manual configuration
+          description: >
+            If enabled, the selected scene will be activated instead of applying
+            the brightness/color values configured above.
+            ⚠️ The scene takes priority over all other light settings.
+          default: false
+          selector:
+            boolean:
+
+        scene_entity:
+          name: Scene
+          description: >
+            Scene to activate when motion is detected.
+            Only used if "Use scene" is enabled.
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: scene
+
+    # ══════════════════════════════════════════════════════════════════════════
+    # TIMING SECTION
+    # ══════════════════════════════════════════════════════════════════════════
+    timing_section:
+      name: Timing
+      description: Time and transition configuration.
+      icon: mdi:timer-outline
+      input:
+        no_motion_wait:
+          name: Time without motion before turning off
+          description: >
+            Wait time after ALL sensors are OFF before turning off the lights.
+            If motion is detected again, the timer automatically resets.
+          default:
+            minutes: 2
+          selector:
+            duration:
+
+        transition_on:
+          name: Turn-on transition
+          description: >
+            Fade-in duration when the lights turn on.
+          default: 1
+          selector:
+            number:
+              min: 0
+              max: 60
+              step: 1
+              mode: slider
+              unit_of_measurement: "s"
+
+        transition_off:
+          name: Turn-off transition
+          description: >
+            Fade-out duration when the lights turn off.
+          default: 3
+          selector:
+            number:
+              min: 0
+              max: 60
+              step: 1
+              mode: slider
+              unit_of_measurement: "s"
+
+    # ══════════════════════════════════════════════════════════════════════════
+    # ADVANCED SECTION
+    # ══════════════════════════════════════════════════════════════════════════
+    advanced_section:
+      name: Advanced
+      description: Advanced options to fine-tune the automation behavior.
+      icon: mdi:cog-outline
+      collapsed: true
+      input:
+        # --- Cooldown ---
+        use_cooldown:
+          name: Enable cooldown
+          description: >
+            Prevents the lights from turning back on immediately after turning off.
+            Useful to prevent flickering when the sensor has false or intermittent detections.
+          default: false
+          selector:
+            boolean:
+
+        cooldown_seconds:
+          name: Cooldown duration
+          description: >
+            Seconds to ignore new triggers after the lights turn off.
+            Only used if "Enable cooldown" is enabled.
+          default: 10
+          selector:
+            number:
+              min: 1
+              max: 120
+              step: 1
+              mode: slider
+              unit_of_measurement: "s"
+
+        # --- Debug Notifications ---
+        use_debug_notifications:
+          name: Enable debug notifications
+          description: >
+            Sends notifications when the lights turn on or off.
+            Useful for debugging and verifying that the automation works correctly.
+          default: false
+          selector:
+            boolean:
+
+        notification_type:
+          name: Notification type
+          description: >
+            - **Mobile devices**: Sends push notifications to selected devices (requires Home Assistant Companion App)
+            - **Persistent notifications**: Shows notifications in the Home Assistant panel (no additional configuration required)
+          default: "persistent"
+          selector:
+            select:
+              options:
+                - label: "📱 Mobile devices"
+                  value: "mobile"
+                - label: "🏠 Persistent notifications (system)"
+                  value: "persistent"
+              mode: dropdown
+
+        notify_devices:
+          name: Mobile devices
+          description: >
+            Select the mobile devices that will receive the notifications.
+            Only used if notification type is "Mobile devices".
+            
+            ⚠️ Requires having the Home Assistant Companion app installed on the device.
+          default: []
+          selector:
+            device:
+              multiple: true
+              filter:
+                - integration: mobile_app
+
+# ════════════════════════════════════════════════════════════════════════════════
+# AUTOMATION CONFIGURATION
+# ════════════════════════════════════════════════════════════════════════════════
+
+mode: restart
+max_exceeded: silent
+
+# ════════════════════════════════════════════════════════════════════════════════
+# VARIABLES
+# ════════════════════════════════════════════════════════════════════════════════
+
+variables:
+  # --- Inputs ---
+  sensors: !input motion_sensors
+  lights_target: !input target_lights
+
+  # Light configuration
+  brightness_enabled: !input use_brightness
+  brightness_value: !input brightness_pct
+  color_temp_enabled: !input use_color_temp
+  color_temp_value: !input color_temp_kelvin
+  rgb_enabled: !input use_rgb_color
+  rgb_value: !input rgb_color
+  scene_enabled: !input use_scene
+  scene_id: !input scene_entity
+
+  # Timing
+  wait_time: !input no_motion_wait
+  t_on: !input transition_on
+  t_off: !input transition_off
+
+  # Advanced
+  cooldown_enabled: !input use_cooldown
+  cooldown_time: !input cooldown_seconds
+  debug_enabled: !input use_debug_notifications
+  notif_type: !input notification_type
+  notif_devices: !input notify_devices
+
+  # --- Build notification services list for mobile devices ---
+  mobile_notify_services: >-
+    {% set ns = namespace(services=[]) %}
+    {% for device in notif_devices %}
+      {% set name = device_attr(device, 'name') %}
+      {% if name %}
+        {% set ns.services = ns.services + ['notify.mobile_app_' ~ (name | slugify | replace('-', '_'))] %}
+      {% endif %}
+    {% endfor %}
+    {{ ns.services | unique | list }}
+
+  # Preconditions
+  preconditions_enabled: !input use_preconditions
+
+  # --- Normalize target fields to lists (entity_id/area_id/device_id may be string or list) ---
+  target_entity_ids: >-
+    {% set v = lights_target.entity_id | default([]) %}
+    {% if v is string %}{{ [v] }}{% elif v is iterable %}{{ v | list }}{% else %}{{ [] }}{% endif %}
+
+  target_area_ids: >-
+    {% set v = lights_target.area_id | default([]) %}
+    {% if v is string %}{{ [v] }}{% elif v is iterable %}{{ v | list }}{% else %}{{ [] }}{% endif %}
+
+  target_device_ids: >-
+    {% set v = lights_target.device_id | default([]) %}
+    {% if v is string %}{{ [v] }}{% elif v is iterable %}{{ v | list }}{% else %}{{ [] }}{% endif %}
+
+  # --- Resolve target -> actual light entity_ids ---
+  light_entity_ids: >-
+    {% set ns = namespace(ids=[]) %}
+    {% set ns.ids = ns.ids + target_entity_ids %}
+    {% for area in target_area_ids %}
+      {% set ns.ids = ns.ids + (area_entities(area) | list) %}
+    {% endfor %}
+    {% for device in target_device_ids %}
+      {% set ns.ids = ns.ids + (device_entities(device) | list) %}
+    {% endfor %}
+    {{ ns.ids | select('match', '^light\.') | unique | list }}
+
+  # --- Sensor states ---
+  any_sensor_on: >-
+    {{ expand(sensors) | selectattr('state', 'eq', 'on') | list | count > 0 }}
+
+  all_sensors_off: >-
+    {{ expand(sensors) | selectattr('state', 'eq', 'on') | list | count == 0 }}
+
+  # --- Light states ---
+  any_light_on: >-
+    {{ expand(light_entity_ids) | selectattr('state', 'eq', 'on') | list | count > 0 }}
+
+  latest_light_off_ts: >-
+    {% set items = expand(light_entity_ids) | selectattr('state', 'eq', 'off') | list %}
+    {% if items | count == 0 %}
+      {{ 0 }}
+    {% else %}
+      {{ (items | map(attribute='last_changed') | list | max) | as_timestamp(0) }}
+    {% endif %}
+
+  # --- Cooldown check ---
+  cooldown_passed: >-
+    {% if not cooldown_enabled %}
+      true
+    {% else %}
+      {% set since = as_timestamp(now()) - (latest_light_off_ts | float(0)) %}
+      {{ any_light_on or (since > (cooldown_time | float(0))) }}
+    {% endif %}
+
+  # --- Build light.turn_on service data ---
+  light_service_data: >-
+    {% set data = {'transition': t_on | int} %}
+    {% if brightness_enabled %}
+      {% set data = dict(data, brightness_pct=brightness_value | int) %}
+    {% endif %}
+    {% if rgb_enabled %}
+      {% set data = dict(data, rgb_color=rgb_value) %}
+    {% elif color_temp_enabled %}
+      {% set data = dict(data, kelvin=color_temp_value | int) %}
+    {% endif %}
+    {{ data }}
+
+  # --- Trigger info for notifications ---
+  triggered_entity: "{{ trigger.entity_id | default('unknown') }}"
+  triggered_name: >-
+    {% if trigger.entity_id is defined %}
+      {{ state_attr(trigger.entity_id, 'friendly_name') or trigger.entity_id }}
+    {% else %}
+      Unknown
+    {% endif %}
+  triggered_area: >-
+    {% if trigger.entity_id is defined %}
+      {{ area_name(trigger.entity_id) or area_name(device_id(trigger.entity_id)) or 'No area' }}
+    {% else %}
+      No area
+    {% endif %}
+
+# ════════════════════════════════════════════════════════════════════════════════
+# CONDITIONS (Preconditions)
+# ════════════════════════════════════════════════════════════════════════════════
+
+condition:
+  - condition: or
+    conditions:
+      # If preconditions are disabled, always allow
+      - condition: template
+        value_template: "{{ not preconditions_enabled }}"
+      # If enabled, check if conditions are defined and all pass
+      - condition: and
+        conditions:
+          - condition: template
+            value_template: "{{ preconditions_enabled }}"
+          - condition: and
+            conditions: !input preconditions
+
+# ════════════════════════════════════════════════════════════════════════════════
+# TRIGGERS
+# ════════════════════════════════════════════════════════════════════════════════
+
+trigger:
+  - platform: state
+    entity_id: !input motion_sensors
+    # Triggers on ANY state change (on→off, off→on, unavailable, etc.)
+    # The action logic determines what to do based on sensor states
+
+# ════════════════════════════════════════════════════════════════════════════════
+# ACTIONS
+# ════════════════════════════════════════════════════════════════════════════════
+
+action:
+  - choose:
+      # ═══════════════════════════════════════════════════════════════════════
+      # PATH: MOTION/PRESENCE DETECTED (turn lights ON)
+      # ═══════════════════════════════════════════════════════════════════════
+      - conditions:
+          - condition: template
+            value_template: "{{ any_sensor_on }}"
+        sequence:
+          # Check cooldown before turning on
+          - condition: template
+            value_template: "{{ cooldown_passed }}"
+
+          # Choose between scene activation or manual light configuration
+          - choose:
+              # --- Option 1: Activate Scene ---
+              - conditions:
+                  - condition: template
+                    value_template: "{{ scene_enabled and scene_id not in ['', None] }}"
+                sequence:
+                  - service: scene.turn_on
+                    target:
+                      entity_id: "{{ scene_id }}"
+                    data:
+                      transition: "{{ t_on | int }}"
+
+                  # Debug notification for scene
+                  - if:
+                      - condition: template
+                        value_template: "{{ debug_enabled }}"
+                    then:
+                      - variables:
+                          notif_title: "💡 Lights ON (scene)"
+                          notif_message: >-
+                            Sensor: {{ triggered_name }}
+                            Area: {{ triggered_area }}
+                            Scene: {{ state_attr(scene_id, 'friendly_name') or scene_id }}
+                            Entities: {{ light_entity_ids | join(', ') }}
+                      - choose:
+                          - conditions:
+                              - condition: template
+                                value_template: "{{ notif_type == 'mobile' and mobile_notify_services | count > 0 }}"
+                            sequence:
+                              - repeat:
+                                  for_each: "{{ mobile_notify_services }}"
+                                  sequence:
+                                    - service: "{{ repeat.item }}"
+                                      data:
+                                        title: "{{ notif_title }}"
+                                        message: "{{ notif_message }}"
+                        default:
+                          - service: persistent_notification.create
+                            data:
+                              title: "{{ notif_title }}"
+                              message: "{{ notif_message }}"
+                              notification_id: "motion_lights_debug"
+
+            # --- Option 2: Manual Light Configuration ---
+            default:
+              - service: light.turn_on
+                target:
+                  entity_id: "{{ light_entity_ids }}"
+                data: "{{ light_service_data }}"
+
+              # Debug notification for manual config
+              - if:
+                  - condition: template
+                    value_template: "{{ debug_enabled }}"
+                then:
+                  - variables:
+                      notif_title: "💡 Lights ON"
+                      notif_message: >-
+                        Sensor: {{ triggered_name }}
+                        Area: {{ triggered_area }}
+                        {% if brightness_enabled %}Brightness: {{ brightness_value }}%
+                        {% endif %}Transition: {{ t_on }}s
+                        Entities: {{ light_entity_ids | join(', ') }}
+                  - choose:
+                      - conditions:
+                          - condition: template
+                            value_template: "{{ notif_type == 'mobile' and mobile_notify_services | count > 0 }}"
+                        sequence:
+                          - repeat:
+                              for_each: "{{ mobile_notify_services }}"
+                              sequence:
+                                - service: "{{ repeat.item }}"
+                                  data:
+                                    title: "{{ notif_title }}"
+                                    message: "{{ notif_message }}"
+                    default:
+                      - service: persistent_notification.create
+                        data:
+                          title: "{{ notif_title }}"
+                          message: "{{ notif_message }}"
+                          notification_id: "motion_lights_debug"
+
+    # ═══════════════════════════════════════════════════════════════════════════
+    # PATH: NO MOTION/PRESENCE (wait and turn lights OFF)
+    # ═══════════════════════════════════════════════════════════════════════════
+    default:
+      # Only proceed if all sensors are off AND at least one light is on
+      - condition: template
+        value_template: "{{ all_sensors_off and any_light_on }}"
+
+      # Wait for the configured time
+      - delay: "{{ wait_time }}"
+
+      # Re-check that all sensors are still off (in case motion returned during delay)
+      - condition: template
+        value_template: "{{ expand(sensors) | selectattr('state', 'eq', 'on') | list | count == 0 }}"
+
+      # Turn off lights with transition
+      - service: light.turn_off
+        target:
+          entity_id: "{{ light_entity_ids }}"
+        data:
+          transition: "{{ t_off | int }}"
+
+      # Debug notification for turn off
+      - if:
+          - condition: template
+            value_template: "{{ debug_enabled }}"
+        then:
+          - variables:
+              notif_title: "💡 Lights OFF"
+              notif_message: >-
+                No motion for {{ wait_time.minutes | default(0) }}m {{ wait_time.seconds | default(0) }}s
+                Transition: {{ t_off }}s
+                Entities: {{ light_entity_ids | join(', ') }}
+          - choose:
+              - conditions:
+                  - condition: template
+                    value_template: "{{ notif_type == 'mobile' and mobile_notify_services | count > 0 }}"
+                sequence:
+                  - repeat:
+                      for_each: "{{ mobile_notify_services }}"
+                      sequence:
+                        - service: "{{ repeat.item }}"
+                          data:
+                            title: "{{ notif_title }}"
+                            message: "{{ notif_message }}"
+            default:
+              - service: persistent_notification.create
+                data:
+                  title: "{{ notif_title }}"
+                  message: "{{ notif_message }}"
+                  notification_id: "motion_lights_debug"

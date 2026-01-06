@@ -1,32 +1,92 @@
 blueprint:
-  name: "🚨 Motion/Presence Alarm Notifier (Away Only)"
+  name: "🚨 Motion/Presence Alarm Notifier"
   author: "Jorge Mariel Sonzini"
   homeassistant:
     min_version: "2024.10.0"
   description: >
-    Sends a notification when motion/presence is detected, BUT only if nobody selected is at home.
+    Sends alarm notifications when motion/presence is detected or when
+    door/window sensors change state, but only if selected people are away from home.
 
-    ✅ Key behavior
-    - Triggers when ANY selected motion/presence sensor turns ON.
-    - Runs only if ALL selected presence trackers are NOT home.
-    - Notification message includes WHICH sensor/device triggered the automation.
-    - Can optionally send a "Critical" push notification (iOS) that can sound even when the phone is on silent.
 
-    **Version:** 1.0.1
-  source_url: "https://github.com/your-github-username/home-assistant-blueprints/blob/main/motion_presence_alarm_away_notify.yaml"
+    ✅ Main features:
+
+    - Multiple motion, presence, door, and window sensors
+
+    - Notifications to multiple mobile devices
+
+    - Customizable title and message with templates
+
+    - Critical notifications that sound even when phone is on silent
+
+    - Snooze function to temporarily disable notifications
+
+    - False positive prevention (minimum activation time and cooldown)
+
+    - Optional preconditions (schedules, states, etc.)
+
+
+    📱 For critical notifications to work:
+
+    - **iOS**: You must enable "Critical Alerts" for the Home Assistant app in Settings > Notifications
+
+    - **Android**: Notifications are sent through the "alarm" channel with high priority
+
+
+    **Version:** 2.0.0
+  source_url: "https://github.com/jmsonzini/home-assistant-blueprints/blob/main/motion_alarm_notify.yaml"
   domain: automation
 
   input:
-    conditions_section:
-      name: Conditions
+    # ══════════════════════════════════════════════════════════════════════════
+    # PRECONDITIONS SECTION
+    # ══════════════════════════════════════════════════════════════════════════
+    preconditions_section:
+      name: Preconditions
+      description: >
+        Optional conditions that must be met for the automation to run.
+        
+        💡 **Tip:** Here you can configure conditions such as:
+        - Only activate at night (using the `sun.sun` entity)
+        - Only activate at certain times (using time conditions)
+        - Only activate if an input_boolean is on
+        - Any other condition you need
+      icon: mdi:shield-check-outline
+      collapsed: true
+      input:
+        use_preconditions:
+          name: Enable preconditions
+          description: >
+            If enabled, the automation will only run when ALL configured conditions
+            are met. If disabled, conditions will be ignored.
+          default: false
+          selector:
+            boolean:
+
+        preconditions:
+          name: Conditions
+          description: >
+            Define the conditions that must be met. You can add multiple conditions
+            and all must be true for the automation to run.
+          default: []
+          selector:
+            condition:
+
+    # ══════════════════════════════════════════════════════════════════════════
+    # PRESENCE CONDITIONS SECTION
+    # ══════════════════════════════════════════════════════════════════════════
+    presence_section:
+      name: Presence Conditions
+      description: >
+        Configure who must be away from home for the alarm to notify.
       icon: mdi:shield-home-outline
       input:
         presence_entities:
-          name: Presence trackers (must all be away)
+          name: People / Device Trackers
           description: >
-            Select one or more Person(s) and/or Device Tracker(s).
-            The alarm will only notify when NONE of these are "home".
-            Tip: prefer selecting `person.*` entities if you use the Person integration.
+            Select one or more people and/or device_trackers.
+            The alarm will only notify when NONE of these are home.
+            
+            💡 **Tip:** Prefer using `person.*` entities if you use the Person integration.
           selector:
             entity:
               multiple: true
@@ -34,48 +94,112 @@ blueprint:
                 - domain: person
                 - domain: device_tracker
 
-        use_preconditions:
-          name: Enable extra preconditions
+        presence_check_mode:
+          name: Presence check mode
           description: >
-            If enabled, the automation will only run when ALL selected conditions below are met.
-            This is checked after the trigger and the "away-only" rule.
-          default: false
+            - **All away**: Notify only when ALL selected people are away
+            - **At least one away**: Notify when AT LEAST ONE person is away
+          default: "all_away"
           selector:
-            boolean:
+            select:
+              options:
+                - label: "👥 All away from home"
+                  value: "all_away"
+                - label: "👤 At least one away from home"
+                  value: "any_away"
+              mode: dropdown
 
-        preconditions:
-          name: Extra preconditions (optional)
-          description: >
-            Optional extra conditions (ex: only at night, only if an input_boolean is ON, etc.).
-            Used only when "Enable extra preconditions" is ON.
-          default: []
-          selector:
-            condition:
-
+    # ══════════════════════════════════════════════════════════════════════════
+    # SENSORS SECTION
+    # ══════════════════════════════════════════════════════════════════════════
     sensors_section:
-      name: Motion / Presence Sensors
+      name: Sensors
+      description: >
+        Sensors that will trigger the alarm when activity is detected.
       icon: mdi:motion-sensor
       input:
         motion_sensors:
-          name: Motion / Presence sensors (binary_sensor)
+          name: Motion / presence sensors
           description: >
-            One or more motion/presence binary_sensors.
-            When ANY turns ON, the alarm can notify (if nobody is home).
+            Select motion and presence sensors (PIR, mmWave, radar, etc.).
+            The alarm will trigger when ANY of these activates (state "on").
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: binary_sensor
+                  device_class: motion
+                - domain: binary_sensor
+                  device_class: occupancy
+                - domain: binary_sensor
+                  device_class: presence
+
+        door_window_sensors:
+          name: Door / window sensors
+          description: >
+            Select door and window opening sensors.
+            The alarm will trigger when ANY of these changes state
+            (opened/closed, depending on the configuration below).
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: binary_sensor
+                  device_class: door
+                - domain: binary_sensor
+                  device_class: window
+                - domain: binary_sensor
+                  device_class: opening
+                - domain: binary_sensor
+                  device_class: garage_door
+
+        door_trigger_state:
+          name: Trigger state (doors/windows)
+          description: >
+            Define which state of door/window sensors triggers the alarm.
+            - **On open**: Notify when the door/window opens
+            - **On close**: Notify when the door/window closes
+            - **Any change**: Notify in both cases
+          default: "on"
+          selector:
+            select:
+              options:
+                - label: "🚪 On open (on)"
+                  value: "on"
+                - label: "🔒 On close (off)"
+                  value: "off"
+                - label: "🔄 Any change"
+                  value: "any"
+              mode: dropdown
+
+        other_binary_sensors:
+          name: Other binary sensors
+          description: >
+            Select any other binary_sensor you want to monitor
+            (vibration, tamper, etc.).
+          default: []
           selector:
             entity:
               multiple: true
               filter:
                 - domain: binary_sensor
 
+    # ══════════════════════════════════════════════════════════════════════════
+    # NOTIFICATIONS SECTION
+    # ══════════════════════════════════════════════════════════════════════════
     notifications_section:
       name: Notifications
-      icon: mdi:bell-outline
+      description: >
+        Configure the devices and notification content.
+      icon: mdi:bell-ring-outline
       input:
         notify_devices:
-          name: Notify these mobile devices
+          name: Mobile devices to notify
           description: >
-            Select one or more phones/tablets that use the Home Assistant Companion App.
-            The blueprint will send a push notification to each selected device.
+            Select one or more phones/tablets with the Home Assistant Companion app.
+            A push notification will be sent to each selected device.
           selector:
             device:
               multiple: true
@@ -85,43 +209,48 @@ blueprint:
         notification_title:
           name: Notification title (template)
           description: >
-            Full title template. You can use templates/variables like:
-            - triggered_area
-            - triggered_device_name
-            - triggered_name
-            - triggered_entity
-          default: "🚨 Alarma: movimiento detectado en {{ triggered_area }}"
+            Notification title. You can use template variables:
+
+            - `{{ triggered_name }}` - Friendly name of the sensor
+            - `{{ triggered_area }}` - Area where the sensor is located
+            - `{{ triggered_device_name }}` - Device name
+            - `{{ triggered_entity }}` - Entity ID
+            - `{{ triggered_state }}` - Sensor state (on/off)
+            - `{{ sensor_type }}` - Sensor type (motion/door/window/other)
+          default: "🚨 Alarm: {{ sensor_type }} in {{ triggered_area }}"
           selector:
             text:
 
         notification_message:
           name: Notification message (template)
           description: >
-            Full message template. Default is the device name that triggered.
-            Available:
-            - triggered_area
-            - triggered_device_name
-            - triggered_name
-            - triggered_entity
-          default: "{{ triggered_device_name }}"
+            Notification message. Same variables available as in the title.
+          default: >-
+            {{ triggered_name }} ({{ triggered_state }})
+            Area: {{ triggered_area }}
+            Time: {{ now().strftime('%H:%M:%S') }}
           selector:
             text:
+              multiline: true
 
+        # --- Critical/High Priority Notifications ---
         use_critical_alarm:
-          name: Enable Critical Alarm (iOS)
+          name: Critical notification (sounds on silent)
           description: >
-            If enabled, the notification is sent as a "critical" alert on iOS.
-            This can play sound even if the phone is on silent/Focus, BUT:
-            - You must allow Critical Alerts for the Home Assistant app in iOS Settings.
-            - If not allowed, it will behave like a normal notification.
-          default: false
+            If enabled, the notification will be sent as "critical":
+
+            - **iOS**: Sounds even when phone is on silent or Do Not Disturb mode
+              (requires enabling "Critical Alerts" in Settings > Notifications > Home Assistant)
+            - **Android**: Sent through the "alarm" channel with maximum priority
+          default: true
           selector:
             boolean:
 
         critical_volume:
-          name: Critical volume (iOS)
+          name: Critical alert volume (iOS)
           description: >
-            Volume for the critical alert (0.0 to 1.0). Used only if Critical Alarm is enabled.
+            Volume for the critical alert on iOS (0.0 to 1.0).
+            Only used if "Critical notification" is enabled.
           default: 1.0
           selector:
             number:
@@ -130,99 +259,559 @@ blueprint:
               step: 0.05
               mode: slider
 
-mode: restart
+        notification_sound:
+          name: Notification sound (iOS)
+          description: >
+            Sound name for the notification on iOS.
+            Use "default" for the default sound, or the name of a custom sound.
+          default: "default"
+          selector:
+            text:
+
+    # ══════════════════════════════════════════════════════════════════════════
+    # SNOOZE SECTION
+    # ══════════════════════════════════════════════════════════════════════════
+    snooze_section:
+      name: Snooze
+      description: >
+        Allows temporarily disabling notifications.
+        
+        💡 **Required setup:**
+        You must create an `input_boolean` helper that acts as a snooze switch.
+        When this helper is "on", notifications will be paused.
+      icon: mdi:alarm-snooze
+      collapsed: true
+      input:
+        use_snooze:
+          name: Enable snooze function
+          description: >
+            If enabled, you can snooze notifications using an input_boolean
+            and optionally from the notification itself with action buttons.
+          default: false
+          selector:
+            boolean:
+
+        snooze_entity:
+          name: Snooze helper (input_boolean)
+          description: >
+            Select an input_boolean that will act as a snooze switch.
+            When it's "on", notifications will be paused.
+            
+            ⚠️ You must create this helper manually in Settings > Helpers.
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: input_boolean
+
+        snooze_duration:
+          name: Snooze duration
+          description: >
+            How long the snooze will last when activated from the notification.
+            After this time, the input_boolean will automatically turn off.
+          default:
+            minutes: 30
+          selector:
+            duration:
+
+        snooze_action_enabled:
+          name: Add snooze button to notification
+          description: >
+            If enabled, the notification will include a button to activate snooze
+            directly from the phone.
+          default: true
+          selector:
+            boolean:
+
+    # ══════════════════════════════════════════════════════════════════════════
+    # FALSE POSITIVE PREVENTION SECTION
+    # ══════════════════════════════════════════════════════════════════════════
+    false_positive_section:
+      name: False Positive Prevention
+      description: >
+        Options to reduce notifications caused by low-quality sensors
+        or accidental activations.
+      icon: mdi:shield-alert-outline
+      collapsed: true
+      input:
+        use_min_activation_time:
+          name: Minimum activation time
+          description: >
+            If enabled, the sensor must remain active for a minimum time
+            before sending the notification. Useful for filtering very brief activations
+            (false positives from low-quality PIR sensors).
+          default: false
+          selector:
+            boolean:
+
+        min_activation_seconds:
+          name: Minimum activation seconds
+          description: >
+            The sensor must be active for at least this time to trigger the notification.
+            Only used if "Minimum activation time" is enabled.
+          default: 2
+          selector:
+            number:
+              min: 1
+              max: 30
+              step: 1
+              mode: slider
+              unit_of_measurement: "s"
+
+        use_cooldown:
+          name: Enable cooldown between notifications
+          description: >
+            Prevents sending repeated notifications in a short period of time.
+            Useful if you have sensors that activate frequently.
+          default: false
+          selector:
+            boolean:
+
+        cooldown_seconds:
+          name: Cooldown duration
+          description: >
+            Seconds to wait between notifications from the same sensor.
+            Only used if "Enable cooldown" is enabled.
+          default: 60
+          selector:
+            number:
+              min: 10
+              max: 600
+              step: 10
+              mode: slider
+              unit_of_measurement: "s"
+
+        use_global_cooldown:
+          name: Global cooldown (all sensors)
+          description: >
+            If enabled, the cooldown applies to ALL sensors combined,
+            not just the individual sensor that was activated.
+          default: false
+          selector:
+            boolean:
+
+        cooldown_helper:
+          name: Cooldown helper (input_datetime)
+          description: >
+            Select an input_datetime that will be used to track the last
+            notification time. Required if you use cooldown.
+            
+            ⚠️ You must create this helper manually in Settings > Helpers
+            (type: Date and time).
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: input_datetime
+
+        use_confirmation_sensor:
+          name: Require confirmation from second sensor
+          description: >
+            If enabled, at least 2 sensors must be active
+            to send the notification. Drastically reduces false positives.
+          default: false
+          selector:
+            boolean:
+
+# ════════════════════════════════════════════════════════════════════════════════
+# AUTOMATION CONFIGURATION
+# ════════════════════════════════════════════════════════════════════════════════
+
+mode: parallel
+max: 10
 max_exceeded: silent
 
-variables:
-  sensors: !input motion_sensors
-  presence: !input presence_entities
-  notify_devices: !input notify_devices
+# ════════════════════════════════════════════════════════════════════════════════
+# VARIABLES
+# ════════════════════════════════════════════════════════════════════════════════
 
+variables:
+  # --- Input Variables ---
+  motion_sensors_input: !input motion_sensors
+  door_window_sensors_input: !input door_window_sensors
+  other_sensors_input: !input other_binary_sensors
+  door_trigger: !input door_trigger_state
+  
+  presence_entities: !input presence_entities
+  presence_mode: !input presence_check_mode
+  
+  notify_devices: !input notify_devices
   title_template: !input notification_title
   message_template: !input notification_message
-
+  
   critical_enabled: !input use_critical_alarm
   critical_vol: !input critical_volume
-
+  notif_sound: !input notification_sound
+  
   preconditions_enabled: !input use_preconditions
+  
+  snooze_enabled: !input use_snooze
+  snooze_entity: !input snooze_entity
+  snooze_time: !input snooze_duration
+  snooze_action: !input snooze_action_enabled
+  
+  min_time_enabled: !input use_min_activation_time
+  min_time_seconds: !input min_activation_seconds
+  
+  cooldown_enabled: !input use_cooldown
+  cooldown_seconds: !input cooldown_seconds
+  global_cooldown: !input use_global_cooldown
+  cooldown_helper: !input cooldown_helper
+  
+  confirmation_required: !input use_confirmation_sensor
 
-  triggered_entity: "{{ trigger.entity_id }}"
+  # --- Combine all sensors into lists ---
+  all_motion_sensors: "{{ motion_sensors_input | default([]) }}"
+  all_door_sensors: "{{ door_window_sensors_input | default([]) }}"
+  all_other_sensors: "{{ other_sensors_input | default([]) }}"
+  all_sensors: "{{ all_motion_sensors + all_door_sensors + all_other_sensors }}"
 
-  triggered_name: >
-    {% set eid = trigger.entity_id %}
+  # --- Trigger info ---
+  triggered_entity: "{{ trigger.entity_id | default('unknown') }}"
+  triggered_to_state: "{{ trigger.to_state.state | default('unknown') }}"
+  
+  triggered_name: >-
+    {% set eid = trigger.entity_id | default('unknown') %}
     {{ state_attr(eid, 'friendly_name') or eid }}
 
-  triggered_device_name: >
-    {% set eid = trigger.entity_id %}
+  triggered_device_name: >-
+    {% set eid = trigger.entity_id | default('unknown') %}
     {% set did = device_id(eid) %}
     {{ (device_attr(did, 'name') if did else none) or (state_attr(eid, 'friendly_name') or eid) }}
 
-  triggered_area: >
-    {% set eid = trigger.entity_id %}
-    {{ area_name(eid) or area_name(device_id(eid)) or 'Casa' }}
+  triggered_area: >-
+    {% set eid = trigger.entity_id | default('unknown') %}
+    {{ area_name(eid) or area_name(device_id(eid)) or 'Home' }}
 
-  nobody_home: >
-    {{ expand(presence) | selectattr('state','eq','home') | list | count == 0 }}
+  triggered_state: >-
+    {% set state = trigger.to_state.state | default('unknown') %}
+    {% if state == 'on' %}Detected{% elif state == 'off' %}Clear{% else %}{{ state }}{% endif %}
 
-  notify_services: >
-    {% set ns = namespace(s=[]) %}
-    {% for d in notify_devices %}
-      {% set name = device_attr(d, 'name') %}
+  # --- Determine sensor type ---
+  sensor_type: >-
+    {% set eid = trigger.entity_id | default('unknown') %}
+    {% if eid in all_motion_sensors %}
+      Motion detected
+    {% elif eid in all_door_sensors %}
+      {% set dc = state_attr(eid, 'device_class') %}
+      {% if dc == 'door' %}Door{% elif dc == 'window' %}Window{% elif dc == 'garage_door' %}Garage door{% else %}Opening{% endif %}
+    {% else %}
+      Sensor triggered
+    {% endif %}
+
+  # --- Presence check ---
+  nobody_home: >-
+    {% if presence_mode == 'all_away' %}
+      {{ expand(presence_entities) | selectattr('state', 'eq', 'home') | list | count == 0 }}
+    {% else %}
+      {{ expand(presence_entities) | selectattr('state', 'ne', 'home') | list | count > 0 }}
+    {% endif %}
+
+  # --- Snooze check ---
+  snooze_active: >-
+    {% if not snooze_enabled or snooze_entity in ['', none] %}
+      false
+    {% else %}
+      {{ is_state(snooze_entity, 'on') }}
+    {% endif %}
+
+  # --- Cooldown check ---
+  cooldown_passed: >-
+    {% if not cooldown_enabled or cooldown_helper in ['', none] %}
+      true
+    {% else %}
+      {% set last_notif = states(cooldown_helper) %}
+      {% if last_notif in ['unknown', 'unavailable', ''] %}
+        true
+      {% else %}
+        {% set last_ts = as_timestamp(last_notif, 0) %}
+        {% set now_ts = as_timestamp(now()) %}
+        {{ (now_ts - last_ts) > cooldown_seconds }}
+      {% endif %}
+    {% endif %}
+
+  # --- Confirmation sensor check (multiple sensors active) ---
+  active_sensor_count: >-
+    {{ expand(all_sensors) | selectattr('state', 'eq', 'on') | list | count }}
+
+  confirmation_met: >-
+    {% if not confirmation_required %}
+      true
+    {% else %}
+      {{ active_sensor_count >= 2 }}
+    {% endif %}
+
+  # --- Build notification services list ---
+  notify_services: >-
+    {% set ns = namespace(services=[]) %}
+    {% for device in notify_devices %}
+      {% set name = device_attr(device, 'name') %}
       {% if name %}
-        {% set ns.s = ns.s + ['notify.mobile_app_' ~ (name | slugify)] %}
+        {% set ns.services = ns.services + ['notify.mobile_app_' ~ (name | slugify | replace('-', '_'))] %}
       {% endif %}
     {% endfor %}
-    {{ ns.s | unique | list }}
+    {{ ns.services | unique | list }}
+
+  # --- Check if this is a door/window sensor and if state matches trigger config ---
+  is_door_sensor: "{{ triggered_entity in all_door_sensors }}"
+  
+  door_state_matches: >-
+    {% if not is_door_sensor %}
+      true
+    {% elif door_trigger == 'any' %}
+      true
+    {% else %}
+      {{ triggered_to_state == door_trigger }}
+    {% endif %}
+
+# ════════════════════════════════════════════════════════════════════════════════
+# CONDITIONS
+# ════════════════════════════════════════════════════════════════════════════════
 
 condition:
+  # Must have notification services configured
+  - condition: template
+    value_template: "{{ notify_services | count > 0 }}"
+
+  # Presence check: nobody home (or configured mode)
   - condition: template
     value_template: "{{ nobody_home }}"
 
+  # Snooze must not be active
+  - condition: template
+    value_template: "{{ not snooze_active }}"
+
+  # Cooldown must have passed
+  - condition: template
+    value_template: "{{ cooldown_passed }}"
+
+  # For door/window sensors, check if the state matches the configured trigger
+  - condition: template
+    value_template: "{{ door_state_matches }}"
+
+  # Confirmation sensor check (if enabled)
+  - condition: template
+    value_template: "{{ confirmation_met }}"
+
+  # Preconditions check
   - condition: or
     conditions:
       - condition: template
         value_template: "{{ not preconditions_enabled }}"
       - condition: and
-        conditions: !input preconditions
+        conditions:
+          - condition: template
+            value_template: "{{ preconditions_enabled }}"
+          - condition: and
+            conditions: !input preconditions
+
+# ════════════════════════════════════════════════════════════════════════════════
+# TRIGGERS
+# ════════════════════════════════════════════════════════════════════════════════
 
 trigger:
+  # Motion/presence sensors - trigger on "on"
   - platform: state
     entity_id: !input motion_sensors
     to: "on"
+    id: "motion"
+
+  # Door/window sensors - trigger on any state change
+  - platform: state
+    entity_id: !input door_window_sensors
+    id: "door_window"
+
+  # Other binary sensors - trigger on "on"
+  - platform: state
+    entity_id: !input other_binary_sensors
+    to: "on"
+    id: "other"
+
+  # Snooze action from notification
+  - platform: event
+    event_type: mobile_app_notification_action
+    event_data:
+      action: "SNOOZE_ALARM"
+    id: "snooze_action"
+
+# ════════════════════════════════════════════════════════════════════════════════
+# ACTIONS
+# ════════════════════════════════════════════════════════════════════════════════
 
 action:
-  - condition: template
-    value_template: "{{ notify_services | count > 0 }}"
-
-  - repeat:
-      for_each: "{{ notify_services }}"
-      sequence:
-        - choose:
-            - conditions:
-                - condition: template
-                  value_template: "{{ critical_enabled }}"
+  - choose:
+      # ═══════════════════════════════════════════════════════════════════════
+      # PATH: SNOOZE ACTION FROM NOTIFICATION
+      # ═══════════════════════════════════════════════════════════════════════
+      - conditions:
+          - condition: trigger
+            id: "snooze_action"
+        sequence:
+          - condition: template
+            value_template: "{{ snooze_enabled and snooze_entity not in ['', none] }}"
+          
+          # Turn on snooze
+          - service: input_boolean.turn_on
+            target:
+              entity_id: "{{ snooze_entity }}"
+          
+          # Send confirmation notification
+          - repeat:
+              for_each: "{{ notify_services }}"
               sequence:
                 - service: "{{ repeat.item }}"
                   data:
-                    title: "{{ title_template }}"
-                    message: "{{ message_template }}"
+                    title: "😴 Alarm snoozed"
+                    message: >-
+                      Alarm notifications are paused for 
+                      {{ snooze_time.hours | default(0) }}h {{ snooze_time.minutes | default(0) }}m
                     data:
-                      channel: alarm
-                      importance: high
-                      priority: high
-                      ttl: 0
-                      push:
-                        sound:
-                          name: default
-                          critical: 1
-                          volume: "{{ critical_vol | float }}"
-          default:
-            - service: "{{ repeat.item }}"
-              data:
-                title: "{{ title_template }}"
-                message: "{{ message_template }}"
-                data:
-                  channel: alarm
-                  importance: high
-                  priority: high
-                  ttl: 0
+                      tag: "alarm_snooze_confirmation"
+                      channel: "alarm"
+
+          # Wait for snooze duration then turn off
+          - delay: "{{ snooze_time }}"
+          
+          # Turn off snooze
+          - service: input_boolean.turn_off
+            target:
+              entity_id: "{{ snooze_entity }}"
+          
+          # Notify snooze ended
+          - repeat:
+              for_each: "{{ notify_services }}"
+              sequence:
+                - service: "{{ repeat.item }}"
+                  data:
+                    title: "🔔 Alarm reactivated"
+                    message: "The snooze period has ended. Alarm notifications are active."
+                    data:
+                      tag: "alarm_snooze_confirmation"
+                      channel: "alarm"
+
+    # ═══════════════════════════════════════════════════════════════════════════
+    # PATH: SENSOR TRIGGERED - SEND NOTIFICATION
+    # ═══════════════════════════════════════════════════════════════════════════
+    default:
+      # Optional: Wait for minimum activation time
+      - if:
+          - condition: template
+            value_template: "{{ min_time_enabled and min_time_seconds > 0 }}"
+        then:
+          - delay:
+              seconds: "{{ min_time_seconds }}"
+          
+          # Re-check that sensor is still active
+          - condition: template
+            value_template: "{{ is_state(triggered_entity, 'on') }}"
+
+      # Update cooldown helper if configured
+      - if:
+          - condition: template
+            value_template: "{{ cooldown_enabled and cooldown_helper not in ['', none] }}"
+        then:
+          - service: input_datetime.set_datetime
+            target:
+              entity_id: "{{ cooldown_helper }}"
+            data:
+              datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
+
+      # Send notifications to all configured devices
+      - repeat:
+          for_each: "{{ notify_services }}"
+          sequence:
+            - choose:
+                # --- Critical notification (iOS + Android high priority) ---
+                - conditions:
+                    - condition: template
+                      value_template: "{{ critical_enabled }}"
+                  sequence:
+                    - choose:
+                        # With snooze action button
+                        - conditions:
+                            - condition: template
+                              value_template: "{{ snooze_enabled and snooze_action and snooze_entity not in ['', none] }}"
+                          sequence:
+                            - service: "{{ repeat.item }}"
+                              data:
+                                title: "{{ title_template }}"
+                                message: "{{ message_template }}"
+                                data:
+                                  tag: "alarm_notification_{{ triggered_entity | replace('.', '_') }}"
+                                  channel: alarm_stream
+                                  importance: high
+                                  priority: high
+                                  ttl: 0
+                                  push:
+                                    sound:
+                                      name: "{{ notif_sound }}"
+                                      critical: 1
+                                      volume: "{{ critical_vol | float }}"
+                                  actions:
+                                    - action: "SNOOZE_ALARM"
+                                      title: "😴 Snooze ({{ snooze_time.hours | default(0) }}h {{ snooze_time.minutes | default(0) }}m)"
+                                    - action: "URI"
+                                      title: "📱 Open HA"
+                                      uri: "/"
+                      # Without snooze action button
+                      default:
+                        - service: "{{ repeat.item }}"
+                          data:
+                            title: "{{ title_template }}"
+                            message: "{{ message_template }}"
+                            data:
+                              tag: "alarm_notification_{{ triggered_entity | replace('.', '_') }}"
+                              channel: alarm_stream
+                              importance: high
+                              priority: high
+                              ttl: 0
+                              push:
+                                sound:
+                                  name: "{{ notif_sound }}"
+                                  critical: 1
+                                  volume: "{{ critical_vol | float }}"
+                              actions:
+                                - action: "URI"
+                                  title: "📱 Open HA"
+                                  uri: "/"
+
+              # --- Normal notification ---
+              default:
+                - choose:
+                    # With snooze action button
+                    - conditions:
+                        - condition: template
+                          value_template: "{{ snooze_enabled and snooze_action and snooze_entity not in ['', none] }}"
+                      sequence:
+                        - service: "{{ repeat.item }}"
+                          data:
+                            title: "{{ title_template }}"
+                            message: "{{ message_template }}"
+                            data:
+                              tag: "alarm_notification_{{ triggered_entity | replace('.', '_') }}"
+                              channel: alarm
+                              importance: high
+                              priority: high
+                              ttl: 0
+                              actions:
+                                - action: "SNOOZE_ALARM"
+                                  title: "😴 Snooze ({{ snooze_time.hours | default(0) }}h {{ snooze_time.minutes | default(0) }}m)"
+                                - action: "URI"
+                                  title: "📱 Open HA"
+                                  uri: "/"
+                  # Without snooze action button
+                  default:
+                    - service: "{{ repeat.item }}"
+                      data:
+                        title: "{{ title_template }}"
+                        message: "{{ message_template }}"
+                        data:
+                          tag: "alarm_notification_{{ triggered_entity | replace('.', '_') }}"
+                          channel: alarm
+                          importance: high
+                          priority: high
+                          ttl: 0
+                          actions:
+                            - action: "URI"
+                              title: "📱 Open HA"
+                              uri: "/"
